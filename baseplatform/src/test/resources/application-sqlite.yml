@@ -1,0 +1,7 @@
+spring:
+  datasource:
+    driver-class-name: org.sqlite.JDBC
+    url: "jdbc:sqlite::memory:"
+  sql:
+    init:
+      schema-locations: classpath:schema-sqlite.sql

@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    type: com.alibaba.druid.pool.DruidDataSource
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    url: jdbc:sqlserver://localhost:1433;databaseName=uav_db;encrypt=false
+    username: sa
+    password: YourPassword123
+  sql:
+    init:
+      schema-locations: classpath:schema-sqlserver.sql

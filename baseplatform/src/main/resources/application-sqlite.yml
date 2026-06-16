@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    type: com.alibaba.druid.pool.DruidDataSource
+    driver-class-name: org.sqlite.JDBC
+    url: "jdbc:sqlite:./data/drones.db"
+    druid:
+      validation-query: SELECT 1
+  sql:
+    init:
+      schema-locations: classpath:schema-sqlite.sql

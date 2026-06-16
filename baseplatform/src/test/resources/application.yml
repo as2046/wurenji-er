@@ -1,0 +1,6 @@
+spring:
+  profiles:
+    active: sqlite
+  sql:
+    init:
+      mode: always

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>无人机信息管理</title>
+    <link rel="stylesheet" href="lib/bootstrap/3.3.7/css/bootstrap.min.css">
+</head>
+<body>
+<div id="app" class="container" style="margin-top: 24px;">
+    <h2>无人机信息管理</h2>
+    <p class="text-muted">Bootstrap 3 + Vue 3 · 前后端分离 · 参考 RuoYi 风格</p>
+
+    <div v-if="message" class="alert" :class="messageType === 'success' ? 'alert-success' : 'alert-danger'">
+        {{ message }}
+    </div>
+
+    <div class="panel panel-default">
+        <div class="panel-heading">查询与录入</div>
+        <div class="panel-body">
+            <div class="form-inline" style="margin-bottom: 12px;">
+                <input v-model="keyword" class="form-control" placeholder="型号/序列号" style="width: 200px;">
+                <button class="btn btn-primary" @click="loadList">查询</button>
+                <button class="btn btn-info" @click="generateAttributes">AI 生成属性</button>
+                <button class="btn btn-success" :disabled="saving" @click="saveDrone">
+                    {{ saving ? '保存中...' : (form.id ? '保存修改' : '新增') }}
+                </button>
+                <button class="btn btn-default" @click="resetForm">重置</button>
+            </div>
+            <div class="row">
+                <div class="col-md-3" v-for="field in fields" :key="field.key">
+                    <div class="form-group">
+                        <label>{{ field.label }}</label>
+                        <input v-model="form[field.key]" class="form-control" :type="field.type || 'text'">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <table class="table table-bordered table-striped">
+        <thead>
+        <tr>
+            <th>ID</th><th>型号</th><th>序列号</th><th>厂商</th><th>状态</th><th>操作</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr v-if="list.length === 0">
+            <td colspan="6" class="text-center text-muted">暂无数据</td>
+        </tr>
+        <tr v-for="item in list" :key="item.id">
+            <td>{{ item.id }}</td>
+            <td>{{ item.modelName }}</td>
+            <td>{{ item.serialNumber }}</td>
+            <td>{{ item.manufacturer }}</td>
+            <td>{{ item.status }}</td>
+            <td>
+                <button class="btn btn-xs btn-primary" @click="edit(item)">编辑</button>
+                <button class="btn btn-xs btn-danger" @click="remove(item.id)">删除</button>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+<script src="config.js"></script>
+<script src="lib/vue/vue.global.prod.js"></script>
+<script>
+const { createApp } = Vue;
+
+function apiBase() {
+    return (window.__APP_CONFIG__ && window.__APP_CONFIG__.apiBase) || '';
+}
+
+function trimToNull(value) {
+    if (value == null) return null;
+    const text = String(value).trim();
+    return text === '' ? null : text;
+}
+
+function parseDecimal(value) {
+    const text = trimToNull(value);
+    if (text == null) return null;
+    const num = Number(text);
+    return Number.isFinite(num) ? num : null;
+}
+
+function parseInteger(value) {
+    const text = trimToNull(value);
+    if (text == null) return null;
+    const num = parseInt(text, 10);
+    return Number.isFinite(num) ? num : null;
+}
+
+createApp({
+    data() {
+        return {
+            keyword: '',
+            list: [],
+            form: {},
+            saving: false,
+            message: '',
+            messageType: 'success',
+            fields: [
+                { key: 'modelName', label: '型号*' },
+                { key: 'serialNumber', label: '序列号*' },
+                { key: 'manufacturer', label: '厂商' },
+                { key: 'weightKg', label: '重量(kg)', type: 'number' },
+                { key: 'maxFlightMinutes', label: '续航(分钟)', type: 'number' },
+                { key: 'maxRangeKm', label: '航程(km)', type: 'number' },
+                { key: 'cameraType', label: '相机' },
+                { key: 'status', label: '状态' },
+                { key: 'remark', label: '备注' }
+            ]
+        };
+    },
+    mounted() {
+        this.resetForm();
+        this.loadList();
+    },
+    methods: {
+        showMessage(text, type) {
+            this.message = text;
+            this.messageType = type || 'success';
+            if (type === 'success') {
+                setTimeout(() => { this.message = ''; }, 3000);
+            }
+        },
+        buildPayload() {
+            return {
+                modelName: trimToNull(this.form.modelName),
+                serialNumber: trimToNull(this.form.serialNumber),
+                manufacturer: trimToNull(this.form.manufacturer),
+                weightKg: parseDecimal(this.form.weightKg),
+                maxFlightMinutes: parseInteger(this.form.maxFlightMinutes),
+                maxRangeKm: parseDecimal(this.form.maxRangeKm),
+                cameraType: trimToNull(this.form.cameraType),
+                status: trimToNull(this.form.status) || 'ACTIVE',
+                remark: trimToNull(this.form.remark)
+            };
+        },
+        async api(path, options = {}) {
+            const url = apiBase() + path;
+            const res = await fetch(url, {
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                ...options
+            });
+            const text = await res.text();
+            let json = {};
+            if (text) {
+                try {
+                    json = JSON.parse(text);
+                } catch (e) {
+                    throw new Error('服务器返回非 JSON：' + text.substring(0, 120));
+                }
+            }
+            if (json.code == null && !res.ok) {
+                json = {
+                    code: res.status,
+                    msg: json.message || json.error || ('HTTP ' + res.status)
+                };
+            }
+            return json;
+        },
+        resetForm() {
+            this.form = {
+                id: null,
+                modelName: '', serialNumber: '', manufacturer: '',
+                weightKg: null, maxFlightMinutes: null, maxRangeKm: null,
+                cameraType: '', status: 'ACTIVE', remark: ''
+            };
+        },
+        async loadList() {
+            try {
+                const q = new URLSearchParams({ pageNum: 1, pageSize: 50 });
+                if (this.keyword) q.set('keyword', this.keyword);
+                const json = await this.api('/api/drones?' + q.toString());
+                if (json.code === 200) {
+                    this.list = (json.data && json.data.rows) ? json.data.rows : [];
+                } else {
+                    this.showMessage(json.msg || '查询失败', 'danger');
+                }
+            } catch (e) {
+                this.showMessage(e.message, 'danger');
+            }
+        },
+        async generateAttributes() {
+            try {
+                const json = await this.api('/api/drones/generate-attributes');
+                if (json.code === 200 && json.data) {
+                    Object.assign(this.form, json.data);
+                    this.showMessage('已填充推荐属性', 'success');
+                } else {
+                    this.showMessage(json.msg || '生成失败', 'danger');
+                }
+            } catch (e) {
+                this.showMessage(e.message, 'danger');
+            }
+        },
+        edit(item) {
+            this.form = {
+                id: item.id,
+                modelName: item.modelName || '',
+                serialNumber: item.serialNumber || '',
+                manufacturer: item.manufacturer || '',
+                weightKg: item.weightKg,
+                maxFlightMinutes: item.maxFlightMinutes,
+                maxRangeKm: item.maxRangeKm,
+                cameraType: item.cameraType || '',
+                status: item.status || 'ACTIVE',
+                remark: item.remark || ''
+            };
+            this.showMessage('正在编辑 ID=' + item.id, 'success');
+        },
+        async saveDrone() {
+            const payload = this.buildPayload();
+            if (!payload.modelName || !payload.serialNumber) {
+                this.showMessage('请填写型号和序列号', 'danger');
+                return;
+            }
+            this.saving = true;
+            try {
+                const isUpdate = !!this.form.id;
+                const json = isUpdate
+                    ? await this.api('/api/drones/' + this.form.id, {
+                        method: 'PUT',
+                        body: JSON.stringify(payload)
+                    })
+                    : await this.api('/api/drones', {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                if (json.code === 200) {
+                    this.showMessage(isUpdate ? '修改成功' : '新增成功', 'success');
+                    this.resetForm();
+                    await this.loadList();
+                } else {
+                    this.showMessage(json.msg || '保存失败', 'danger');
+                }
+            } catch (e) {
+                this.showMessage(e.message, 'danger');
+            } finally {
+                this.saving = false;
+            }
+        },
+        async remove(id) {
+            if (!confirm('确认删除?')) return;
+            try {
+                const json = await this.api('/api/drones/' + id, { method: 'DELETE' });
+                if (json.code === 200) {
+                    this.showMessage('删除成功', 'success');
+                    await this.loadList();
+                } else {
+                    this.showMessage(json.msg || '删除失败', 'danger');
+                }
+            } catch (e) {
+                this.showMessage(e.message, 'danger');
+            }
+        }
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
